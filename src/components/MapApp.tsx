@@ -17,6 +17,9 @@ const LAYER_LABEL: Record<Layer, string> = { "3": "3개월 이상", "5": "5개�
 const shortCategory = (c: string) => c.split(">").map((s) => s.trim()).filter(Boolean).slice(-1)[0] ?? c;
 const won = (n: number | null) => (n == null ? "-" : `${n.toLocaleString("ko-KR")}원`);
 
+/** 공유 링크로 들어왔을 때의 지도 확대 단계 (카카오 level 3 ≈ 축척 50m) */
+const SHARED_LEVEL = 3;
+
 export default function MapApp() {
   const [places, setPlaces] = useState<Place[]>([]);
   const [query, setQuery] = useState("");
@@ -45,9 +48,9 @@ export default function MapApp() {
     return { top: header?.bottom ?? 0, right: 0, bottom: sheet ? window.innerHeight - sheet.top : 0, left: 0 };
   }, []);
 
-  const openPlace = useCallback((p: Place) => {
+  const openPlace = useCallback((p: Place, level?: number) => {
     setSheet({ kind: "place", place: p });
-    setFocus({ lat: p.lat, lng: p.lng, nonce: Date.now() });
+    setFocus({ lat: p.lat, lng: p.lng, level, nonce: Date.now() });
     setTyping(false);
     setLayerOpen(false);
   }, []);
@@ -64,7 +67,8 @@ export default function MapApp() {
     const id = placeIdFromPath(window.location.pathname);
     if (!id) return;
     const p = list.find((x) => x.kakao_id === id);
-    if (p) openPlace(p);
+    // 링크로 들어온 사람은 그 식당만 보러 온 것이니 골목 단위까지 크게 확대한다
+    if (p) openPlace(p, SHARED_LEVEL);
     else {
       window.history.replaceState(null, "", "/");
       showToast("지금은 목록에 없는 식당이에요");
