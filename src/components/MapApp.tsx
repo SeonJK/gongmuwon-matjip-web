@@ -30,6 +30,20 @@ export default function MapApp() {
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const headerRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+
+  // 지도 위를 덮고 있는 검색바·칩·시트 영역(px). 지도는 이걸 뺀 나머지의 가운데에 식당을 놓는다.
+  const getInsets = useCallback(() => {
+    const header = headerRef.current?.getBoundingClientRect();
+    const sheet = sheetRef.current?.getBoundingClientRect();
+    if (window.matchMedia("(min-width: 768px)").matches) {
+      // 대화면: 검색창·시트가 왼쪽 열에 있으니 그 오른쪽 영역의 가운데
+      return { top: 0, right: 0, bottom: 0, left: Math.max(header?.right ?? 0, sheet?.right ?? 0) };
+    }
+    // 모바일: 칩 아래 ~ 바텀시트 위 사이의 가운데
+    return { top: header?.bottom ?? 0, right: 0, bottom: sheet ? window.innerHeight - sheet.top : 0, left: 0 };
+  }, []);
 
   const openPlace = useCallback((p: Place) => {
     setSheet({ kind: "place", place: p });
@@ -134,10 +148,10 @@ export default function MapApp() {
 
   return (
     <main className={styles.app}>
-      <MapView places={markers} selectedId={selectedId} onSelect={openPlace} focus={focus} myLocation={myLocation} />
+      <MapView places={markers} selectedId={selectedId} onSelect={openPlace} focus={focus} myLocation={myLocation} getInsets={getInsets} />
 
       {/* 상단: 검색바 + 칩 */}
-      <header className={styles.top}>
+      <header ref={headerRef} className={styles.top}>
         <div className={styles.searchBar}>
           <button className={styles.iconBtn} aria-label="메뉴" onClick={() => setSheet(user ? { kind: "favorites" } : { kind: "login" })}>
             <MenuIcon />
@@ -223,7 +237,7 @@ export default function MapApp() {
       </div>
 
       {sheet && (
-        <BottomSheet onClose={() => setSheet(null)}>
+        <BottomSheet sheetRef={sheetRef} onClose={() => setSheet(null)}>
           {sheet.kind === "place" && (
             <PlaceDetail key={sheet.place.kakao_id} place={sheet.place} favorite={favorites.has(sheet.place.kakao_id)} onFavorite={() => toggleFavorite(sheet.place)} onShare={() => share(sheet.place)} myLocation={myLocation} />
           )}
@@ -246,11 +260,12 @@ export default function MapApp() {
   );
 }
 
-function BottomSheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+function BottomSheet({ children, onClose, sheetRef }: { children: React.ReactNode; onClose: () => void; sheetRef: React.Ref<HTMLElement> }) {
   const [expanded, setExpanded] = useState(false);
   const [startY, setStartY] = useState<number | null>(null);
   return (
     <section
+      ref={sheetRef}
       className={`${styles.sheet} ${expanded ? styles.sheetFull : ""}`}
       onTouchStart={(e) => setStartY(e.touches[0].clientY)}
       onTouchEnd={(e) => {
