@@ -5,7 +5,7 @@ const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ??
   (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
 const TITLE = "공무원 맛집지도";
-const DESCRIPTION = "서울 25개 구 업무추진비 집행내역으로 찾은 공무원 단골 식당 지도";
+const DESCRIPTION = "업무추진비 집행내역으로 찾은 공무원 단골 식당 지도";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
