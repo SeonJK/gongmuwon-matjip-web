@@ -28,3 +28,6 @@ export const PhoneIcon = ({ size }: P) => (
 export const RouteIcon = ({ size }: P) => (
   <svg {...base(size)}><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M8 19h8a3 3 0 000-6H8a3 3 0 010-6h8" /></svg>
 );
+export const ShareIcon = ({ size }: P) => (
+  <svg {...base(size)}><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" /></svg>
+);
