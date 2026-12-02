@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { fetchFavorites, fetchPlaces, fetchVisits, latestUpdates, setFavorite, signIn, supabase, usingSample } from "@/lib/data";
 import { directionsLinks, openDirections } from "@/lib/directions";
+import { placeIdFromPath, placePath, sharePlace } from "@/lib/share";
 import { CATEGORY_CHIPS, matchesLayer, matchesQuery, suggest } from "@/lib/search";
 import type { Layer, Place, Visit } from "@/lib/types";
 import MapView from "./MapView";
-import { BellIcon, CloseIcon, LayersIcon, LocateIcon, MenuIcon, PhoneIcon, RouteIcon, SearchIcon, StarIcon } from "./icons";
+import { BellIcon, CloseIcon, LayersIcon, LocateIcon, MenuIcon, PhoneIcon, RouteIcon, SearchIcon, ShareIcon, StarIcon } from "./icons";
 import styles from "./MapApp.module.css";
 
 type Sheet = { kind: "place"; place: Place } | { kind: "updates" } | { kind: "favorites" } | { kind: "login" } | null;
@@ -27,9 +28,45 @@ export default function MapApp() {
   const [myLocation, setMyLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const openPlace = useCallback((p: Place) => {
+    setSheet({ kind: "place", place: p });
+    setFocus({ lat: p.lat, lng: p.lng, nonce: Date.now() });
+    setTyping(false);
+    setLayerOpen(false);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2000);
+  };
+
+  // 공유 링크(/p/{id})로 들어오면 식당 목록이 로드된 뒤 그 식당을 연다. 주소창 동기화는 이 처리가 끝난 뒤부터.
+  const handledLink = useRef(false);
+  const openSharedLink = (list: Place[]) => {
+    const id = placeIdFromPath(window.location.pathname);
+    if (!id) return;
+    const p = list.find((x) => x.kakao_id === id);
+    if (p) openPlace(p);
+    else {
+      window.history.replaceState(null, "", "/");
+      showToast("지금은 목록에 없는 식당이에요");
+    }
+  };
 
   useEffect(() => {
-    fetchPlaces().then(setPlaces).catch(console.error);
+    fetchPlaces()
+      .then((list) => {
+        setPlaces(list);
+        openSharedLink(list);
+      })
+      .catch(console.error)
+      .finally(() => {
+        handledLink.current = true;
+      });
     if (!supabase) return;
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
@@ -37,6 +74,8 @@ export default function MapApp() {
       if (!session) setFavorites(new Set());
     });
     return () => data.subscription.unsubscribe();
+    // 첫 로드 때 한 번만 실행
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -49,14 +88,25 @@ export default function MapApp() {
   );
   const suggestions = useMemo(() => (typing ? suggest(places, query) : []), [typing, places, query]);
   const updates = useMemo(() => latestUpdates(places), [places]);
-  const selectedId = sheet?.kind === "place" ? sheet.place.kakao_id : null;
+  const selected = sheet?.kind === "place" ? sheet.place : null;
+  const selectedId = selected?.kakao_id ?? null;
+  // 레이어·검색 필터에 안 걸려도 선택한 식당 마커는 보이게
+  const markers = useMemo(
+    () => (selected && !visible.some((p) => p.kakao_id === selected.kakao_id) ? [...visible, selected] : visible),
+    [visible, selected],
+  );
 
-  const openPlace = useCallback((p: Place) => {
-    setSheet({ kind: "place", place: p });
-    setFocus({ lat: p.lat, lng: p.lng, nonce: Date.now() });
-    setTyping(false);
-    setLayerOpen(false);
-  }, []);
+  // 시트에 연 식당을 주소창에 반영 (새로고침·주소 복사로도 공유되게). 뒤로가기 기록은 쌓지 않는다.
+  useEffect(() => {
+    if (!handledLink.current) return;
+    const path = selectedId ? placePath(selectedId) : "/";
+    if (window.location.pathname !== path) window.history.replaceState(null, "", path);
+  }, [selectedId]);
+
+  const share = async (p: Place) => {
+    const r = await sharePlace(p);
+    if (r === "copied") showToast("링크를 복사했어요");
+  };
 
   const locate = () => {
     navigator.geolocation?.getCurrentPosition(
@@ -84,7 +134,7 @@ export default function MapApp() {
 
   return (
     <main className={styles.app}>
-      <MapView places={visible} selectedId={selectedId} onSelect={openPlace} focus={focus} myLocation={myLocation} />
+      <MapView places={markers} selectedId={selectedId} onSelect={openPlace} focus={focus} myLocation={myLocation} />
 
       {/* 상단: 검색바 + 칩 */}
       <header className={styles.top}>
@@ -175,7 +225,7 @@ export default function MapApp() {
       {sheet && (
         <BottomSheet onClose={() => setSheet(null)}>
           {sheet.kind === "place" && (
-            <PlaceDetail key={sheet.place.kakao_id} place={sheet.place} favorite={favorites.has(sheet.place.kakao_id)} onFavorite={() => toggleFavorite(sheet.place)} myLocation={myLocation} />
+            <PlaceDetail key={sheet.place.kakao_id} place={sheet.place} favorite={favorites.has(sheet.place.kakao_id)} onFavorite={() => toggleFavorite(sheet.place)} onShare={() => share(sheet.place)} myLocation={myLocation} />
           )}
           {sheet.kind === "updates" && (
             <PlaceList title="이번 주 새로 올라온 식당" empty="이번 배치에서 새로 추가된 식당이 없어요." places={updates} onPick={openPlace} />
@@ -185,6 +235,12 @@ export default function MapApp() {
           )}
           {sheet.kind === "login" && <Login />}
         </BottomSheet>
+      )}
+
+      {toast && (
+        <div className={`${styles.toast} ${sheet ? "" : styles.toastLow}`} role="status">
+          {toast}
+        </div>
       )}
     </main>
   );
@@ -217,7 +273,7 @@ function BottomSheet({ children, onClose }: { children: React.ReactNode; onClose
   );
 }
 
-function PlaceDetail({ place, favorite, onFavorite, myLocation }: { place: Place; favorite: boolean; onFavorite: () => void; myLocation: { lat: number; lng: number } | null }) {
+function PlaceDetail({ place, favorite, onFavorite, onShare, myLocation }: { place: Place; favorite: boolean; onFavorite: () => void; onShare: () => void; myLocation: { lat: number; lng: number } | null }) {
   const [visits, setVisits] = useState<Visit[] | null>(null);
   useEffect(() => {
     fetchVisits(place.kakao_id).then(setVisits).catch(() => setVisits([]));
@@ -249,6 +305,9 @@ function PlaceDetail({ place, favorite, onFavorite, myLocation }: { place: Place
         <a className={styles.action} href={place.kakao_url} target="_blank" rel="noopener">
           카카오맵에서 보기
         </a>
+        <button type="button" className={styles.action} onClick={onShare}>
+          <ShareIcon size={16} />공유
+        </button>
       </div>
 
       <h3 className={styles.subhead}>
