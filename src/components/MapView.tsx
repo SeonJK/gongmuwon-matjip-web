@@ -20,6 +20,8 @@ type Props = {
   onSelect: (p: Place) => void;
   focus: { lat: number; lng: number; level?: number; nonce: number } | null;
   myLocation: { lat: number; lng: number } | null;
+  /** 지도 위를 덮은 UI 영역(px). 포커스할 때 이걸 뺀 나머지 영역의 가운데에 맞춘다. */
+  getInsets?: () => { top: number; right: number; bottom: number; left: number };
 };
 
 function loadKakao(): Promise<any> {
@@ -53,7 +55,7 @@ function markerImage(kakao: any, selected: boolean, months: number) {
   });
 }
 
-function KakaoMap({ places, selectedId, onSelect, focus, myLocation }: Props) {
+function KakaoMap({ places, selectedId, onSelect, focus, myLocation, getInsets }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const clusterer = useRef<any>(null);
@@ -97,8 +99,19 @@ function KakaoMap({ places, selectedId, onSelect, focus, myLocation }: Props) {
     if (!ready || !focus) return;
     const kakao = window.kakao;
     if (focus.level) map.current.setLevel(focus.level);
-    map.current.panTo(new kakao.maps.LatLng(focus.lat, focus.lng));
-  }, [ready, focus]);
+    const target = new kakao.maps.LatLng(focus.lat, focus.lng);
+    const ins = getInsets?.();
+    if (!ins || !el.current) return map.current.panTo(target);
+    const W = el.current.clientWidth;
+    const H = el.current.clientHeight;
+    // 가려지지 않은 영역의 가운데
+    const vx = (ins.left + W - ins.right) / 2;
+    const vy = (ins.top + H - ins.bottom) / 2;
+    // 식당이 (vx, vy)에 오도록 지도 중심을 그만큼 반대로 민다
+    const proj = map.current.getProjection();
+    const p = proj.containerPointFromCoords(target);
+    map.current.panTo(proj.coordsFromContainerPoint(new kakao.maps.Point(p.x + W / 2 - vx, p.y + H / 2 - vy)));
+  }, [ready, focus, getInsets]);
 
   useEffect(() => {
     if (!ready || !myLocation) return;
